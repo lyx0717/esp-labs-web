@@ -1,0 +1,3 @@
+[submodule "esp-labs"]
+	path = esp-labs
+	url = https://github.com/agharsallah/esp-labs.git

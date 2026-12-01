@@ -1,10 +1,10 @@
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import babel from "@rolldown/plugin-babel";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { loadEnv } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
-import { defineConfig } from "vitest/config";
-import { contributorsPlugin } from "./tools/contributors/vite-plugin.ts";
+import { configDefaults, defineConfig } from "vitest/config";
 import { firmwarePlugin } from "./tools/firmware/vite-plugin.ts";
 import { referencePlugin } from "./tools/reference/vite-plugin.ts";
 
@@ -12,6 +12,14 @@ import { referencePlugin } from "./tools/reference/vite-plugin.ts";
 // hand-written useMemo/useCallback. `base: "./"` keeps every asset URL relative: the build
 // works from any static host, in any subfolder, or a claude.ai artifact, with no rewrite rules.
 // FIRMWARE_DIR: the firmware checkout whose sources the code reader shows (build-time only).
+/** The checkout the code reader reads: FIRMWARE_DIR, else the git submodule, else a sibling clone. */
+function firmwareRoot(mode: string): string {
+  const configured = loadEnv(mode, process.cwd(), "").FIRMWARE_DIR;
+  const local = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+  if (configured) return local(configured);
+  return existsSync(local("./esp-labs")) ? local("./esp-labs") : local("../esp-labs");
+}
+
 export default defineConfig(({ mode }) => ({
   base: "./",
   plugins: [
@@ -20,9 +28,7 @@ export default defineConfig(({ mode }) => ({
     firmwarePlugin({
       // VERCEL is set on Vercel's servers and by `vercel build`: a deployed guide must have its code.
       required: Boolean(process.env.VERCEL),
-      root: fileURLToPath(
-        new URL(loadEnv(mode, process.cwd(), "").FIRMWARE_DIR || "../esp-labs", import.meta.url),
-      ),
+      root: firmwareRoot(mode),
     }),
     // REFERENCE_FILE: Espressif's reference for the citation reader; optional, committed for the deploy.
     referencePlugin({
@@ -33,8 +39,6 @@ export default defineConfig(({ mode }) => ({
         ),
       ),
     }),
-    // The about dialog thanks the repo's contributors, fetched from GitHub when the build starts.
-    contributorsPlugin({ repo: "agharsallah/esp-labs-web" }),
     // Offline: a service worker precaches the app (every route, lesson, widget and language), the
     // lab code, the bench data and the reference text (~0.9 MB gzipped). The reference figures
     // (10 MB of PNG) and the fonts are cached the first time they are shown.
@@ -100,6 +104,8 @@ export default defineConfig(({ mode }) => ({
   server: { port: 5180 },
   test: {
     environment: "jsdom",
+    // The firmware submodule carries its own test suites; only this app's tests run here.
+    exclude: [...configDefaults.exclude, "esp-labs/**"],
     setupFiles: ["./src/test/setup.ts"],
     // Route tests render whole pages and their lazy chunks; a cold run transforms them first.
     testTimeout: 15_000,
